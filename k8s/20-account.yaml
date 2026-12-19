@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: account
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: account
+  template:
+    metadata:
+      labels:
+        app: account
+    spec:
+      enableServiceLinks: false
+      containers:
+      - name: account
+        image: ds012548/book-account:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9000
+        env:
+        - name: SERVICE_NAME
+          value: account
+        - name: HTTP_PORT
+          value: '9000'
+        - name: HTTP_PREFIX
+          value: /api/account
+        - name: DB_NAME
+          value: account
+        - name: KAFKA_CLIENT_ID
+          value: account
+        - name: KAFKA_CONSUMER_GROUP_ID
+          value: account-consumer
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: account
+spec:
+  selector:
+    app: account
+  ports:
+  - port: 9000
+    targetPort: 9000
+    nodePort: 30000
+  type: NodePort

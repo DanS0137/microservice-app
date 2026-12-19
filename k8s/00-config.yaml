@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  NODE_ENV: local
+  HTTP_HOST: localhost
+  DB_HOST: postgres
+  DB_PORT: '5432'
+  DB_USER: postgres
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  KAFKA_CLIENT_BROKERS: kafka:9092
+  KAFKAJS_NO_PARTITIONER_WARNING: '1'
+  ACCOUNT_URL: http://account:9000/api/account
+  JWT_ALG: HS256
+  JWT_ACCESS_EXP: 1h
+  JWT_REFRESH_EXP: 24h
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-secret
+type: Opaque
+stringData:
+  DB_PASSWORD: postgres
+  POSTGRES_PASSWORD: postgres
+  REDIS_PASSWORD: redis
+  JWT_ACCESS_SECRET: accessSecret
+  JWT_REFRESH_SECRET: refreshSecret
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  init.sql: 'create database "transaction";
+
+    create database "account";
+
+    '

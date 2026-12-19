@@ -1,0 +1,133 @@
+# Полный запуск: инфраструктура + три микросервиса в контейнерах
+# Запуск:  docker compose up -d --build
+# ВАЖНО: не запускайте одновременно с docker/docker-compose.yml (одинаковые порты)
+x-common: &common
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    kafka: { condition: service_started }
+    redis: { condition: service_started }
+
+services:
+  postgres:
+    image: postgres:15
+    env_file: [.env]
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    restart: unless-stopped
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    depends_on: [zookeeper]
+    ports: ["29092:29092"]
+    restart: unless-stopped
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on: [kafka]
+    ports: ["29093:8080"]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    ports: ["6379:6379"]
+
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    environment:
+      REDIS_HOSTS: local:redis:6379:0:${REDIS_PASSWORD}
+    depends_on: [redis]
+    ports: ["29094:8081"]
+    restart: always
+
+  account:
+    <<: *common
+    build: ./account
+    ports: ["9000:9000"]
+    environment:
+      SERVICE_NAME: account
+      NODE_ENV: local
+      HTTP_PORT: 9000
+      HTTP_HOST: localhost
+      HTTP_PREFIX: /api/account
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: account
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KAFKA_CLIENT_ID: account
+      KAFKA_CONSUMER_GROUP_ID: account-consumer
+      KAFKA_CLIENT_BROKERS: kafka:9092
+      KAFKAJS_NO_PARTITIONER_WARNING: 1
+
+  auth:
+    <<: *common
+    build: ./auth
+    ports: ["9001:9001"]
+    environment:
+      SERVICE_NAME: auth
+      NODE_ENV: local
+      HTTP_PORT: 9001
+      HTTP_HOST: localhost
+      HTTP_PREFIX: /api/auth
+      ACCOUNT_URL: http://account:9000/api/account
+      JWT_ALG: HS256
+      JWT_ACCESS_SECRET: accessSecret
+      JWT_ACCESS_EXP: 1h
+      JWT_REFRESH_SECRET: refreshSecret
+      JWT_REFRESH_EXP: 24h
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  transaction:
+    <<: *common
+    build: ./transaction
+    ports: ["9002:9002"]
+    environment:
+      SERVICE_NAME: transaction
+      NODE_ENV: local
+      HTTP_PORT: 9002
+      HTTP_HOST: localhost
+      HTTP_PREFIX: /api/transaction
+      ACCOUNT_URL: http://account:9000/api/account
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: transaction
+      KAFKA_CLIENT_ID: transaction
+      KAFKA_CONSUMER_GROUP_ID: transaction-consumer
+      KAFKA_CLIENT_BROKERS: kafka:9092
+      KAFKAJS_NO_PARTITIONER_WARNING: 1
+
+volumes:
+  pgdata:
